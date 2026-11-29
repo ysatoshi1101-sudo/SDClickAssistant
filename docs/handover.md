@@ -1,6 +1,6 @@
 # SD Click Assistant（ゴーストタッチ）引き継ぎ書
 
-作成日：2026-11-16（最終更新：2026-11-19）
+作成日：2026-11-16（最終更新：2026-11-22）
 
 このドキュメントは、新しいチャットでClaudeに開発を引き継ぐための要約です。**リポジトリの `docs/handover.md` として置き、GitHubからClaudeプロジェクトへ同期して使います。**
 
@@ -69,6 +69,8 @@ cd C:\Users\ysato\AndroidStudioProjects\SDClickAssistant
 iex (Get-Content tools\edit-helpers.ps1 -Raw -Encoding UTF8)
 ```
 （`. .\tools\edit-helpers.ps1` ではなく `iex (…)` にしているのは、Windowsの実行ポリシーで、スクリプトの読み込みが拒否されることがあるため。）
+
+**コマンドの出し方（ユーザーの要望、2026-11-22）**：何度もコピペするのが面倒なので、1回の作業で渡すコマンドは、**1つのブロックにまとめて出す**（コメントで、1・2・3…と番号をつける。最後に`git --no-pager diff --stat`）。ただし、ファイルが大きい変更は、引き続き、2回に分けて、1回目だけでビルドできるようにする。
 
 **コマンドの書き方（Claudeが出す形）**
 
@@ -139,7 +141,7 @@ git push
 
 **リポジトリの構成（要点）**
 - `app/` 以下：アプリのコード
-- `docs/`：`handover.md`（この引き継ぎ書）。`spec.md`（仕様書）は、削除されて存在しない。作り直す予定（10章のTODO 6）
+- `docs/`：`handover.md`（この引き継ぎ書）、`spec.md`（仕様書。削除されたため、2026-11-22に作り直し中。第1〜4章を作成済み。10章のTODO 6）
 - `tools/`：`edit-helpers.ps1`（編集用の道具）
 
 ### 2-4. Claudeプロジェクトとの同期
@@ -206,10 +208,10 @@ git push
 MVVM + Repository + StateFlow + Hilt DI + Compose Navigation
 
 ```
-domain/model/          … ActionType, ConditionType（LOOP_COUNT / COLOR / IMAGE ＋ しきい値の定数）,
+domain/model/          … ActionType（TAP / LONG_PRESS / SWIPE / WAIT / SCREENSHOT / CONDITION / LABEL / JUMP / BACK / HOME）, ConditionType（LOOP_COUNT / COLOR / IMAGE ＋ しきい値の定数）,
                          MacroStep, MacroScenario, Folder,
                          ScreenCaptureRequirement.kt（「画面キャプチャが必要か」の共通関数）
-domain/executor/        … MacroExecutor, StepResult（TAP/LONG_PRESS/SWIPE/WAITのみ担当）
+domain/executor/        … MacroExecutor, StepResult（TAP/LONG_PRESS/SWIPE/WAIT/BACK/HOMEのみ担当）
 data/local/             … Room Entity (ScenarioEntity, StepEntity, FolderEntity), DAO, AppDatabase（version 7）,
                          Migrations.kt（5→6, 6→7）
 data/mapper/             … Entity ⇔ ドメインモデルの変換
@@ -234,11 +236,11 @@ service/                  … Accessibility Service関連一式（下記5章）
 | ファイル | 役割 |
 |---|---|
 | `MacroAccessibilityService.kt` | 中核。配置待機状態の表示、実行ループ、STOP処理、ジェスチャー実行、SCREENSHOT分岐、色判定、**画像認識の判定**（`evaluateImageConditionWithWait` / `evaluateImageCondition` / `tapFoundImage` / `captureScreenWithRetry`）、`showStepMarkers()`、`startColorPicker()`、`startTemplateCapture()`、`startSequenceRecording()`、`replayRecordedStep()`、`updateRepeatSettings()`。Hiltで`ScenarioRepository`・`TemplateStorage`・`TemplateMatcher`を受け取る |
-| `FloatingButtonController.kt` | 配置待機のボタン群。**1段目：✕（戻る）・▶（再生）・◎（マーカーの表示/非表示）**、2段目：繰り返し回数パネル（−／回数／＋／∞）。円形ボタン。**`show()`の引数に`onMarkersToggled`が加わっている**（5-1参照）。`areMarkersVisible()` を持つ |
+| `FloatingButtonController.kt` | 配置待機のボタン群。**1段目：✕（戻る）・▶（再生）・目のアイコン（マーカーの表示/非表示。斜線入り＝非表示。`EyeIconDrawable`で描画）**、2段目：繰り返し回数パネル（−／回数／＋／∞）。円形ボタン。**`show()`の引数に`onMarkersToggled`が加わっている**（5-1参照）。`areMarkersVisible()` を持つ |
 | `ExecutionPanelController.kt` | STOPボタンを赤い正方形アイコンで表示。パネル全体がタップ判定。**再生ボタンを置いた位置に出る** |
-| `StepMarkerController.kt` | 登録済みステップの番号マーカー（丸）と、スワイプの線を表示。ドラッグで位置調整可能（`MarkerTarget`で始点/終点を区別）。`show()` / `hide()` |
+| `StepMarkerController.kt` | 登録済みステップの番号マーカー（丸）と、スワイプの線を表示。ドラッグで位置調整可能（`MarkerTarget`で始点/終点を区別）。マーカーの窓は`FLAG_LAYOUT_IN_SCREEN`で、画面の原点にそろえる。スワイプの線は、窓の原点を`getLocationOnScreen`で実測して補正して描き、ドラッグ中はマーカーに追従する（`swipeLines`・`updateLine()`）。`show()` / `hide()` |
 | `CoordinateCaptureController.kt` / `CaptureResultBus.kt` | ステップ編集ダイアログの「画面から取得」機能 |
-| `SequenceRecordingController.kt` | 操作を記録し、対象アプリへ実際に再送する。開始/一時停止/再開・待機時間の自動計測 |
+| `SequenceRecordingController.kt` | 操作を記録し、対象アプリへ実際に再送する。開始/一時停止/再開・待機時間の自動計測。操作パネルは、文字なしの小さなアイコン（▶/❚❚/■）と「≡件数」で、どの状態でもドラッグで動かせる |
 | `RecordingResultBus.kt` | 操作記録の結果をCompose側へ渡すBus |
 | `MediaProjectionTokenHolder.kt` | MediaProjection許可結果の一時保持。consume()で一度きり取得 |
 | `ScreenshotCaptureService.kt` | スクリーンショット機能本体。Foreground Service。**直近のフレームを保持し、`captureBitmap()`は「新しいフレームを最大0.3秒待ち、来なければ保持している直近のフレームを返す」**（8章23項）。保存形式はPNG（品質100）。MediaStore経由で`Pictures/SD Click Assistant/シナリオ名/`に保存 |
@@ -249,7 +251,7 @@ service/                  … Accessibility Service関連一式（下記5章）
 
 ---
 
-## 6. 主な実装済み機能の要点（詳細は、コードを参照。`docs/spec.md`は作り直し中）
+## 6. 主な実装済み機能の要点（詳細は`docs/spec.md`の第1〜4章。第5章以降は未作成）
 
 ### 6-1. 色判定スポイト
 - 操作モード→「この画面をキャプチャ」→色選択モード。ツールバーは記号のみ。
@@ -370,10 +372,15 @@ service/                  … Accessibility Service関連一式（下記5章）
 36. **【新規】`MATCH_PARENT`の窓（スワイプの線）は、`FLAG_LAYOUT_IN_SCREEN`や`FLAG_LAYOUT_NO_LIMITS`を付けても、原点が107px下のまま、高さも約107px足りなかった。** フラグを重ねて試すのをやめ、**描画側で、`onDraw`のたびに`getLocationOnScreen`で窓の原点を実測し、`canvas.translate(-x, -y)`で打ち消す**方式で解決した（端末が違っても追従する）。ドラッグ中に線を動かすには、線の座標を「更新できる表」（`swipeLines`）で持ち、`invalidate()`で再描画する。
 37. **【新規】`Edit-SourceFile`が「認識されません」と出たら、ターミナルを開き直した後の、読み込み忘れ。** 先頭の1行を見て、構文エラーと区別する。読み込みは、`iex (Get-Content tools\edit-helpers.ps1 -Raw -Encoding UTF8)`。
 38. **【新規】PowerShell 5.1の`git diff`は、日本語が化けて見えることがあるが、ファイルは壊れていない場合が多い。** 確認は、`Select-String -Path <パス> -Pattern "<日本語>" -Encoding UTF8`、`Get-Content <パス> -Encoding UTF8`、先頭バイト（`ReadAllBytes`）で行う。`git diff`がページャー（`(END)`）で止まったら`q`を押す。`git --no-pager diff`なら、止まらない。
+39. **【新規】戻る・ホームは、`AccessibilityService.performGlobalAction(GLOBAL_ACTION_BACK / GLOBAL_ACTION_HOME)`で実行できる。** 追加の権限は不要。座標を持たないため、マーカーには出ない。操作の記録では、押したことを検知できないため、記録できない。
+40. **【新規】`ActionType`に種別を足すと、全種類を列挙している`when`（`actionTypeLabel`など）が、コンパイルエラーになる。** 1回目で、種別と表示名だけを通してビルドし、2回目で、選択一覧・入力ダイアログを足す。
+41. **【新規】画面が、開いた時に1回だけ読み込んだデータを、そのまま保存し直すと、他の画面（配置待機のサービス）で保存した変更を、古い値で上書きする。** `saveScenario()`は、ステップを全消去して入れ直す作りのため、特に危険。対策：変更する項目だけを更新するDAOの関数（`updateExecutionSettings`）を使う。画面が前面に戻るたびに、読み直す（`LifecycleEventEffect(ON_RESUME)`）。
+42. **【新規】ユーザーの「〇」「×」は、質問の書き方で、意味が変わる。** 「起きたら×」と書いた確認項目に「〇」と返ってきて、意味が逆に取れる事例があった。結果の意味（起きた／起きなかった）を、確認項目の書き方で、はっきり示す。「起きたら」の項目と「正常なら」の項目を、混ぜない。
+43. **【新規】ユーザーが「感じ違い」と答える場合がある。** 仕様どおりの動作を、不具合と誤解することがある。コードの読み取りと食い違う時は、「実際に起きた現象」を、ア・イ・ウの選択肢で確認してから、直す。
 
 ---
 
-## 9. 現在の状況（スナップショット：2026-11-19）
+## 9. 現在の状況（スナップショット：2026-11-22）
 
 ### 9-1. Git・GitHub
 
@@ -403,7 +410,7 @@ service/                  … Accessibility Service関連一式（下記5章）
 | マーカーのずれ | **修正済み・実機確認済み・push済み。** 8章の教訓35〜38を参照。①（軽く触れると見た目が動く）は再現せず、保留 |
 | スワイプの線 | マーカーのドラッグ中に、線が**追従する**ようにした（実機確認済み・push済み）。線のデータは`swipeLines`（ステップIDごとの座標の表）で、`updateLine()`で更新する |
 | 画像認識の第1段階・第2段階の前半 | 実機確認済みで完了 |
-| `docs/spec.md`（仕様書） | **存在しない**（ユーザーが削除した）。現在のコードと、この引き継ぎ書から、新しく作り直す（10章のTODO 6） |
+| `docs/spec.md`（仕様書） | **第1〜4章を作成済み**（以前の仕様書は、ユーザーが削除した）。第5章以降は未作成（10章のTODO 6） |
 
 ### 9-3. 実機（スマホ）の状況
 
@@ -411,7 +418,24 @@ service/                  … Accessibility Service関連一式（下記5章）
 - **解除済み。** ユーザー補助は、オンに戻っている（2026-11-18に確認）。
 - 今後は、Android Studioの▶か、`adb install -r`で入れる。
 
-### 9-4. 目のアイコンの仕様（適用する時に使う）
+### 9-A. 2026-11-22までの変更の一覧（すべて実機確認済み・push済み。DBはversion 7のまま）
+
+| 変更 | 内容 |
+|---|---|
+| 目のアイコン | 3つ目のボタンを、目のアイコンに変更（`EyeIconDrawable.kt`） |
+| マーカーのずれ | マーカーの窓の原点が約107px下だった。`FLAG_LAYOUT_IN_SCREEN`で解消（8章の教訓35） |
+| スワイプの線 | `MATCH_PARENT`の窓は、フラグが効かなかった。`onDraw`で原点を実測して補正（教訓36）。ドラッグ中も、線が追従する |
+| 実行前確認の不具合2 | 実行設定の変更で、配置待機で動かしたマーカー位置が、元に戻った。`ScenarioDao.updateExecutionSettings`で、設定の3項目だけを保存する形に変更 |
+| 実行前確認の不具合3 | 配置待機で変えた回数が、反映されなかった。画面が前面に戻るたびに、`reload()`で読み直す（`LifecycleEventEffect`） |
+| 一覧のカード | 「N ステップ」の表示を削除（常に0になっていたため。ユーザーが、不要と判断） |
+| 色判定 | 判定できない場合（撮影の失敗・座標が画面の外など）は、不成立ではなく、**停止**に変更（`evaluateColorCondition`の戻り値が`Boolean?`） |
+| ループ回数の文言 | 「繰り返し回数」を、「ジャンプする回数」に変更（動作・データは変更なし） |
+| ラベルの削除 | そのラベルを指すジャンプ・条件分岐があれば、確認ダイアログに警告を出す（削除は止めない） |
+| 戻る・ホーム | `ActionType.BACK` / `HOME`を追加。`performGlobalAction`で実行。入力は待機時間のみ。操作の記録では記録できない |
+| 記録パネル | 文字なしの小さなアイコン（▶/❚❚/■）と「≡件数」。どの状態でも、ドラッグで動かせる |
+| spec.md | 第1〜4章を作成 |
+
+### 9-4. 目のアイコンの仕様（適用済み。記録として残す）
 
 - 3つ目のボタンの記号「◎」を、**目のアイコン**に変える（文字記号は、端末のフォントで表示が変わるため、コードで描画する）。
 - **非表示（グレーの丸）は、斜線入りの目。表示中（青い丸）は、開いた目。**
@@ -426,7 +450,7 @@ service/                  … Accessibility Service関連一式（下記5章）
   - `setAlpha` / `setColorFilter` / `getOpacity`（`TRANSLUCENT`）を実装する。
 - `foreground`は、`minSdk 26`で使える（API 23以降）。
 
-### 9-5. 診断ログの仕様（ずれの確認に使う。確認後は、`git restore`で戻す）
+### 9-5. 診断ログの仕様（確認後に削除済み。記録として残す）
 
 `StepMarkerController.kt`の`addMarker`の、`markerViews.add(marker)`の次に、次のブロックを足す。
 
@@ -453,7 +477,10 @@ marker.post {
 3. ~~スマホのユーザー補助を、オンに戻す~~ **完了**（更新は、▶か`adb install -r`で入れること）。
 4. ~~**目のアイコンと診断ログを適用する。**~~ **完了**（目のアイコンは適用済み。診断ログは、確認後に削除済み）。以下は、当時の記録： PowerShellで構文エラーが出た原因を、**エラーの文面を確認して**から直す（文面が分からなければ、先に、小さなブロックに分けて、1つずつ実行してもらう）。長いコマンドが原因なら、**Android Studioのエディタに直接貼り付ける**（`EyeIconDrawable.kt`は、エディタで新規作成して貼る。2か所の変更は、1行ずつの書き換えなので、エディタで可能）。
 5. ~~**マーカーのずれの確認と、修正**~~ **完了**（窓の原点107pxのずれ、スワイプの線の追従。①は再現せず保留）。
-6. **`docs/spec.md`の新規作成**（仕様書は削除されて存在しない）。現在のコードと、この引き継ぎ書から、章ごとに（1章ずつ）作り直す。意図が分からない箇所は、推測せず、ユーザーに確認する。
+6. **`docs/spec.md`の第5章以降を作る。** 第1〜4章は作成済み。残りの予定：第5章＝データ仕様（DB・テンプレート画像）、第6章＝将来の拡張・保留事項。意図が分からない箇所は、推測せず、ユーザーに確認する。
+   - 第3章の3-3〜3-6、第4章（4-2の目のボタン・マーカー・4-4の記録パネルを除く）は、**コードを読んで書いた内容で、実機未確認**。実機で確かめるか、ユーザーにレビューしてもらう（第4章のレビュー3点：マーカーの番号は全ステップでの順番か、実行中パネルは動かせないか、記録した操作はその場で下のアプリへ送られるか）。
+   - 第4章の4-9に、未決定が4点：通知の文言に「SD Click Assistant」が残っている、実行中パネルを動かせるようにするか、座標取得の画面にキャンセルが無い、配置待機のボタン位置をアプリ終了後も覚えるか。
+   - 第1章のプライバシー方針、将来の拡張の優先順位、公開（Google Play等）の予定は、**未決定**。
 7. 小さな整理：`createSymbolButton`の共通化（3か所目が出たら）、`templates/tmp`の掃除の仕組み（強制終了で残る可能性）。
 8. 保留中の機能（ユーザーの判断で保留）：「しきい値を試すボタン」「探索範囲の指定」「一致位置からのずらし量」、OCR。
 9. 将来、Google Playで公開する場合：16KBページサイズへの整列の確認（OpenCVの`libopencv_java4.so`は、約23MB、`arm64-v8a`のみで同梱を確認済み）。
@@ -516,7 +543,7 @@ marker.post {
 ## 11. 次にやること
 
 1. 新しいチャットで、同期を確認する（0章）→ 9章・10章を、ユーザーに要約する。
-2. `docs/spec.md`を、章ごとに新規作成する（TODO 6）。
+2. `docs/spec.md`の第5章以降を作る（TODO 6）。
 3. マーカーのずれの改善アイディア3〜6（座標表示・十字線、微調整ボタン、編集ロック、元に戻す）は、必要になった時に相談する。
 4. コミット、push、Sync（新しいチャットで、同期を確認する）。
 
