@@ -58,6 +58,35 @@ class MacroAccessibilityService :
 
     private var executionJob: Job? = null
 
+    // 実行を一時停止中か。メインスレッドでのみ読み書きする。
+    private var isPaused = false
+
+    /** 一時停止／再開を切り替え、パネルの見た目に反映する。 */
+    private fun togglePause() {
+
+        isPaused = !isPaused
+
+        panelController.setPaused(isPaused)
+
+        Log.d(
+            TAG,
+            "PAUSE toggled: isPaused=$isPaused"
+        )
+    }
+
+    /**
+     * 一時停止中は、再開されるまで待つ。
+     * ステップの実行の前に呼ぶ。実行中のステップは、途中では止めない。
+     * 待っている間も、STOPで中断できる(delayは中断可能)。
+     */
+    private suspend fun awaitResume() {
+
+        while (isPaused) {
+
+            delay(PAUSE_POLL_INTERVAL_MS)
+        }
+    }
+
     private lateinit var floatingButtonController:
             FloatingButtonController
 
@@ -134,6 +163,9 @@ class MacroAccessibilityService :
         // 画像が見つかった位置をタップした後の、待機時間の既定値(ms)。
         // ステップに待機時間が設定されていない場合に使う。
         private const val DEFAULT_IMAGE_TAP_WAIT_MS = 300L
+
+        // 一時停止中に、再開されたかを確認する間隔(ms)。
+        private const val PAUSE_POLL_INTERVAL_MS = 100L
 
         var instance:
                 MacroAccessibilityService? = null
@@ -832,12 +864,18 @@ class MacroAccessibilityService :
                     panelController.show(
                         buttonX,
                         buttonY,
+                        onTogglePause = {
+                            togglePause()
+                        },
                         onStop = {
                             stopExecution(
                                 scenarioId
                             )
                         }
                     )
+
+                    isPaused = false
+                    panelController.setPaused(false)
 
                     var loopIndex = 1
 
@@ -876,6 +914,8 @@ class MacroAccessibilityService :
                         var stepIndex = 0
 
                         while (stepIndex < steps.size) {
+
+                            awaitResume()
 
                             val step = steps[stepIndex]
 
@@ -1460,6 +1500,8 @@ class MacroAccessibilityService :
         executionJob?.cancel()
 
         executionJob = null
+
+        isPaused = false
 
         panelController.hide()
 
