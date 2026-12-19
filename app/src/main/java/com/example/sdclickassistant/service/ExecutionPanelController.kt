@@ -13,15 +13,16 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
  * 実行中に表示する、小さなフローティングパネル。
  *
- * 赤い■(停止)、灰色の❚❚(一時停止。一時停止中は緑の▶で、再開)、
- * 現在の周とステップの文字、を並べる。
- * 押し間違いで実行が止まらないよう、タップが効くのはボタンだけ(文字の部分は何も起きない)。
+ * 左半分が「停止」、右半分が「一時停止(一時停止中は再開)」のタッチ領域。
+ * 真ん中に、現在の周とステップの文字を置く(文字の上のタップも、左右の領域に届く)。
+ * 左右の見分けがつくよう、領域ごとに色を変え、中央に区切り線を引く。
  */
 class ExecutionPanelController(context: Context) {
 
@@ -30,7 +31,8 @@ class ExecutionPanelController(context: Context) {
         appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
     private var panelView: View? = null
-    private var pauseButtonView: View? = null
+    private var pauseZoneView: View? = null
+    private var pauseIconView: View? = null
     private var loopTextView: TextView? = null
     private var stepTextView: TextView? = null
 
@@ -38,9 +40,23 @@ class ExecutionPanelController(context: Context) {
     private var lastLoopText = ""
     private var paused = false
 
-    // ボタン(正方形)の一辺と、ボタンの間隔
-    private val buttonSizePx = 48
-    private val buttonGapPx = 12
+    companion object {
+        // パネルの大きさと、アイコンボタンの大きさ(px)
+        private const val PANEL_WIDTH_PX = 440
+        private const val PANEL_HEIGHT_PX = 112
+        private const val ICON_SIZE_PX = 88
+        private const val ICON_MARGIN_PX = 12
+
+        // 左右のタッチ領域の背景色
+        private const val STOP_ZONE_COLOR = "#44F44336"
+        private const val PAUSE_ZONE_COLOR = "#33FFFFFF"
+        private const val PAUSE_ZONE_ACTIVE_COLOR = "#554CAF50"
+
+        // アイコンボタンの色
+        private const val STOP_ICON_COLOR = "#F44336"
+        private const val PAUSE_ICON_COLOR = "#757575"
+        private const val RESUME_ICON_COLOR = "#4CAF50"
+    }
 
     fun isShowing(): Boolean = panelView != null
 
@@ -55,46 +71,105 @@ class ExecutionPanelController(context: Context) {
         paused = false
         lastLoopText = ""
 
-        val stopButton = createButton("#F44336", "停止", onStop).apply {
-            foreground = PanelIconDrawable(PanelIconDrawable.Kind.STOP)
+        val stopIcon = createIcon(STOP_ICON_COLOR, PanelIconDrawable.Kind.STOP)
+        val pauseIcon = createIcon(PAUSE_ICON_COLOR, PanelIconDrawable.Kind.PAUSE)
+
+        // 左半分：停止
+        val stopZone = LinearLayout(appContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor(STOP_ZONE_COLOR))
+            contentDescription = "停止"
+            isClickable = true
+            setOnClickListener { onStop() }
+            addView(
+                stopIcon,
+                LinearLayout.LayoutParams(ICON_SIZE_PX, ICON_SIZE_PX).apply {
+                    marginStart = ICON_MARGIN_PX
+                }
+            )
         }
 
-        val pauseButton = createButton("#757575", "一時停止", onTogglePause).apply {
-            foreground = PanelIconDrawable(PanelIconDrawable.Kind.PAUSE)
+        // 右半分：一時停止／再開
+        val pauseZone = LinearLayout(appContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor(PAUSE_ZONE_COLOR))
+            contentDescription = "一時停止"
+            isClickable = true
+            setOnClickListener { onTogglePause() }
+            addView(
+                pauseIcon,
+                LinearLayout.LayoutParams(ICON_SIZE_PX, ICON_SIZE_PX).apply {
+                    marginEnd = ICON_MARGIN_PX
+                }
+            )
         }
 
-        val infoColumn = LinearLayout(appContext).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(10, 0, 0, 0)
+        // 左右の領域を、同じ幅で並べる
+        val zones = LinearLayout(appContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(
+                stopZone,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            )
+            addView(
+                pauseZone,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            )
         }
 
+        // 中央の区切り線(タップは受けない)
+        val divider = View(appContext).apply {
+            setBackgroundColor(Color.parseColor("#66FFFFFF"))
+        }
+
+        // 中央の文字。タップは受けない(押された位置の、左右の領域へ届く)
         val loopView = TextView(appContext).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            gravity = Gravity.CENTER
         }
 
         val stepView = TextView(appContext).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            gravity = Gravity.CENTER
         }
 
-        infoColumn.addView(loopView)
-        infoColumn.addView(stepView)
+        val infoColumn = LinearLayout(appContext).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(loopView)
+            addView(stepView)
+        }
 
-        // パネル全体にはタップの処理を付けない(押し間違いで停止しないため)。
-        val container = LinearLayout(appContext).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(10, 8, 10, 8)
+        val root = FrameLayout(appContext).apply {
             setBackgroundColor(Color.parseColor("#CC000000"))
+            addView(
+                zones,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            addView(
+                divider,
+                FrameLayout.LayoutParams(2, FrameLayout.LayoutParams.MATCH_PARENT)
+                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            )
+            addView(
+                infoColumn,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = Gravity.CENTER }
+            )
         }
-        container.addView(stopButton)
-        container.addView(pauseButton)
-        container.addView(infoColumn)
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            PANEL_WIDTH_PX,
+            PANEL_HEIGHT_PX,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -104,9 +179,10 @@ class ExecutionPanelController(context: Context) {
             this.y = y
         }
 
-        windowManager.addView(container, params)
-        panelView = container
-        pauseButtonView = pauseButton
+        windowManager.addView(root, params)
+        panelView = root
+        pauseZoneView = pauseZone
+        pauseIconView = pauseIcon
         loopTextView = loopView
         stepTextView = stepView
     }
@@ -124,14 +200,20 @@ class ExecutionPanelController(context: Context) {
     fun setPaused(value: Boolean) {
         paused = value
 
-        pauseButtonView?.let { button ->
-            button.foreground = PanelIconDrawable(
+        pauseIconView?.let { icon ->
+            icon.foreground = PanelIconDrawable(
                 if (value) PanelIconDrawable.Kind.PLAY else PanelIconDrawable.Kind.PAUSE
             )
-            (button.background as? GradientDrawable)?.setColor(
-                Color.parseColor(if (value) "#4CAF50" else "#757575")
+            (icon.background as? GradientDrawable)?.setColor(
+                Color.parseColor(if (value) RESUME_ICON_COLOR else PAUSE_ICON_COLOR)
             )
-            button.contentDescription = if (value) "再開" else "一時停止"
+        }
+
+        pauseZoneView?.let { zone ->
+            zone.setBackgroundColor(
+                Color.parseColor(if (value) PAUSE_ZONE_ACTIVE_COLOR else PAUSE_ZONE_COLOR)
+            )
+            zone.contentDescription = if (value) "再開" else "一時停止"
         }
 
         refreshLoopText()
@@ -145,32 +227,22 @@ class ExecutionPanelController(context: Context) {
         panelView?.let {
             windowManager.removeView(it)
             panelView = null
-            pauseButtonView = null
+            pauseZoneView = null
+            pauseIconView = null
             loopTextView = null
             stepTextView = null
         }
     }
 
-    /** 色つきの四角いボタンを作る。タップが効くのは、このボタンだけ。 */
-    private fun createButton(
-        colorHex: String,
-        description: String,
-        onClick: () -> Unit
-    ): View {
+    /** 色つきの四角いアイコン(タップは受けない。押された位置の領域へ届く)。 */
+    private fun createIcon(colorHex: String, kind: PanelIconDrawable.Kind): View {
         return View(appContext).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 10f
+                cornerRadius = 14f
                 setColor(Color.parseColor(colorHex))
             }
-            contentDescription = description
-            layoutParams = LinearLayout.LayoutParams(
-                buttonSizePx,
-                buttonSizePx
-            ).apply {
-                marginEnd = buttonGapPx
-            }
-            setOnClickListener { onClick() }
+            foreground = PanelIconDrawable(kind)
         }
     }
 }
@@ -199,30 +271,30 @@ private class PanelIconDrawable(private val kind: Kind) : Drawable() {
         when (kind) {
             Kind.STOP -> {
                 canvas.drawRect(
-                    left + w * 0.3f, top + h * 0.3f,
-                    left + w * 0.7f, top + h * 0.7f,
+                    left + w * 0.28f, top + h * 0.28f,
+                    left + w * 0.72f, top + h * 0.72f,
                     paint
                 )
             }
 
             Kind.PAUSE -> {
                 canvas.drawRect(
-                    left + w * 0.3f, top + h * 0.25f,
-                    left + w * 0.45f, top + h * 0.75f,
+                    left + w * 0.28f, top + h * 0.22f,
+                    left + w * 0.44f, top + h * 0.78f,
                     paint
                 )
                 canvas.drawRect(
-                    left + w * 0.55f, top + h * 0.25f,
-                    left + w * 0.7f, top + h * 0.75f,
+                    left + w * 0.56f, top + h * 0.22f,
+                    left + w * 0.72f, top + h * 0.78f,
                     paint
                 )
             }
 
             Kind.PLAY -> {
                 path.reset()
-                path.moveTo(left + w * 0.35f, top + h * 0.25f)
-                path.lineTo(left + w * 0.35f, top + h * 0.75f)
-                path.lineTo(left + w * 0.75f, top + h * 0.5f)
+                path.moveTo(left + w * 0.34f, top + h * 0.22f)
+                path.lineTo(left + w * 0.34f, top + h * 0.78f)
+                path.lineTo(left + w * 0.78f, top + h * 0.5f)
                 path.close()
                 canvas.drawPath(path, paint)
             }
